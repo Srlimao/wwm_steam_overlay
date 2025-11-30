@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transparent World Clocks</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Base State */
+        html, body {
+            background-color: transparent; /* Default */
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            transition: background-color 0.3s ease;
+        }
+
+        /* Background Classes for the Toggle */
+        body.bg-transparent { background-color: transparent; }
+        body.bg-black { background-color: #000000; }
+        body.bg-green { background-color: #00FF00; }
+
+        /* Widget Styling */
+        .clock-widget {
+            position: absolute;
+            background: rgba(20, 20, 30, 0.6);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 16px;
+            padding: 16px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+
+            width: 200px;
+            height: 120px;
+            min-width: 150px;
+            min-height: 100px;
+
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+
+            resize: both;
+            overflow: hidden;
+
+            cursor: grab;
+            user-select: none;
+            transition: box-shadow 0.2s, background 0.2s;
+        }
+
+        /* High Contrast Mode for Steam (When bg is black) */
+        body.bg-black .clock-widget {
+            background: rgba(0, 0, 0, 0.8); /* Darker widget bg */
+            border: 2px solid rgba(255, 255, 255, 0.5); /* Brighter border */
+            backdrop-filter: none; /* remove blur to save performance/visual glitches */
+        }
+
+        .clock-widget:active {
+            cursor: grabbing;
+            background: rgba(40, 40, 50, 0.9);
+            z-index: 1000;
+        }
+
+        /* Scrollbar hiding for cleaner look */
+        .clock-widget::-webkit-scrollbar { width: 8px; height: 8px; }
+        .clock-widget::-webkit-scrollbar-track { background: transparent; }
+        .clock-widget::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 4px; }
+        .clock-widget::-webkit-resizer { background: transparent; }
+
+        .resize-handle-icon {
+            position: absolute;
+            bottom: 4px;
+            right: 4px;
+            width: 10px;
+            height: 10px;
+            pointer-events: none;
+            border-right: 2px solid rgba(255,255,255,0.5);
+            border-bottom: 2px solid rgba(255,255,255,0.5);
+        }
+
+        .label {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            opacity: 0.8;
+            margin-bottom: 4px;
+            text-align: center;
+            width: 100%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .time {
+            font-size: 1.75rem;
+            font-weight: 600;
+            text-align: center;
+            width: 100%;
+            white-space: nowrap;
+        }
+
+        .date {
+            font-size: 0.7rem;
+            opacity: 0.6;
+            margin-top: 4px;
+            text-align: center;
+        }
+
+        /* Control Panel & Instructions Visibility */
+        #controls, #instructions {
+            opacity: 0; /* Hidden by default */
+            transition: opacity 0.3s ease;
+        }
+
+        /* Show when hovering anywhere on the page body */
+        body:hover #controls,
+        body:hover #instructions {
+            opacity: 1;
+        }
+
+        #controls {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.8);
+            padding: 8px;
+            border-radius: 8px;
+            z-index: 9999;
+            display: flex;
+            gap: 8px;
+        }
+    </style>
+</head>
+<body class="bg-transparent">
+
+<!-- Control Panel -->
+<div id="controls">
+    <button onclick="cycleBackground()" class="px-3 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded shadow transition">
+        Change BG
+    </button>
+    <div class="text-white text-xs flex items-center" id="bg-label">Transparent</div>
+</div>
+
+<!-- Instructions -->
+<div id="instructions" class="fixed top-12 left-0 w-full p-4 text-white text-center text-sm pointer-events-none z-0">
+    Click "Change BG" to fix Steam transparency (Set to Black)
+</div>
+
+<!-- Clock 1: Brazil -->
+<div class="clock-widget" id="clock-brasil" style="top: 15%; left: 10%;">
+    <div class="label">Brazil</div>
+    <div class="time">--:--</div>
+    <div class="date">Loading...</div>
+    <div class="resize-handle-icon"></div>
+</div>
+
+<!-- Clock 2: Lisbon -->
+<div class="clock-widget" id="clock-lisbon" style="top: 15%; left: 35%;">
+    <div class="label">Lisbon</div>
+    <div class="time">--:--</div>
+    <div class="date">Loading...</div>
+    <div class="resize-handle-icon"></div>
+</div>
+
+<!-- Clock 3: UTC+8 -->
+<div class="clock-widget" id="clock-utc8" style="top: 15%; left: 60%;">
+    <div class="label">UTC +8</div>
+    <div class="time">--:--</div>
+    <div class="date">Loading...</div>
+    <div class="resize-handle-icon"></div>
+</div>
+
+<script>
+    // --- Persistence Logic (LocalStorage) ---
+    function saveLayout() {
+        const layout = {};
+        document.querySelectorAll('.clock-widget').forEach(el => {
+            layout[el.id] = {
+                top: el.style.top,
+                left: el.style.left,
+                width: el.style.width,
+                height: el.style.height
+            };
+        });
+        localStorage.setItem('clockLayout', JSON.stringify(layout));
+    }
+
+    function loadLayout() {
+        const layoutData = localStorage.getItem('clockLayout');
+        if (layoutData) {
+            try {
+                const layout = JSON.parse(layoutData);
+                Object.keys(layout).forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        if (layout[id].top) el.style.top = layout[id].top;
+                        if (layout[id].left) el.style.left = layout[id].left;
+                        if (layout[id].width) el.style.width = layout[id].width;
+                        if (layout[id].height) el.style.height = layout[id].height;
+                    }
+                });
+            } catch (e) {
+                console.error("Failed to load layout", e);
+            }
+        }
+    }
+
+    // --- Background Logic ---
+    const bgModes = ['bg-transparent', 'bg-black', 'bg-green'];
+    const bgNames = ['Transparent', 'Black (Steam)', 'Green Screen'];
+    let currentMode = 0;
+
+    function cycleBackground() {
+        document.body.classList.remove(bgModes[currentMode]);
+        currentMode = (currentMode + 1) % bgModes.length;
+        document.body.classList.add(bgModes[currentMode]);
+        document.getElementById('bg-label').textContent = bgNames[currentMode];
+    }
+
+    // --- Clock Logic ---
+    function updateTime() {
+        const now = new Date();
+
+        const formatOptions = (timeZone) => ({
+            timeZone: timeZone,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+        });
+
+        const dateOptions = (timeZone) => ({
+            timeZone: timeZone,
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric'
+        });
+
+        // 1. Brazil (Sao Paulo)
+        const brTime = now.toLocaleTimeString('en-GB', formatOptions('America/Sao_Paulo'));
+        const brDate = now.toLocaleDateString('en-GB', dateOptions('America/Sao_Paulo'));
+        updateWidget('clock-brasil', brTime, brDate);
+
+        // 2. Lisbon (Europe/Lisbon)
+        const ptTime = now.toLocaleTimeString('en-GB', formatOptions('Europe/Lisbon'));
+        const ptDate = now.toLocaleDateString('en-GB', dateOptions('Europe/Lisbon'));
+        updateWidget('clock-lisbon', ptTime, ptDate);
+
+        // 3. UTC+8 (Asia/Singapore)
+        const utc8Time = now.toLocaleTimeString('en-GB', formatOptions('Asia/Singapore'));
+        const utc8Date = now.toLocaleDateString('en-GB', dateOptions('Asia/Singapore'));
+        updateWidget('clock-utc8', utc8Time, utc8Date);
+    }
+
+    function updateWidget(id, timeStr, dateStr) {
+        const el = document.getElementById(id);
+        if (el) {
+            el.querySelector('.time').textContent = timeStr;
+            el.querySelector('.date').textContent = dateStr;
+        }
+    }
+
+    setInterval(updateTime, 1000);
+    updateTime();
+
+
+    // --- Dragging Logic ---
+    let activeDrag = null;
+    let initialX = 0, initialY = 0;
+    let initialLeft = 0, initialTop = 0;
+
+    document.querySelectorAll('.clock-widget').forEach(widget => {
+        widget.addEventListener('mousedown', startDrag);
+        widget.addEventListener('touchstart', startDrag, { passive: false });
+    });
+
+    function startDrag(e) {
+        const rect = e.target.getBoundingClientRect();
+        const isTouch = e.type === 'touchstart';
+        const clientX = isTouch ? e.touches[0].clientX : e.clientX;
+        const clientY = isTouch ? e.touches[0].clientY : e.clientY;
+
+        // Detect resize area (bottom right)
+        if (clientX > rect.right - 20 && clientY > rect.bottom - 20) return;
+
+        activeDrag = e.target.closest('.clock-widget');
+        bringToFront(activeDrag);
+
+        if (isTouch) {
+            initialX = e.touches[0].clientX;
+            initialY = e.touches[0].clientY;
+        } else {
+            initialX = e.clientX;
+            initialY = e.clientY;
+        }
+
+        const computedStyle = window.getComputedStyle(activeDrag);
+        initialLeft = parseFloat(computedStyle.left);
+        initialTop = parseFloat(computedStyle.top);
+
+        document.addEventListener('mousemove', drag);
+        document.addEventListener('mouseup', stopDrag);
+        document.addEventListener('touchmove', drag, { passive: false });
+        document.addEventListener('touchend', stopDrag);
+    }
+
+    function drag(e) {
+        if (!activeDrag) return;
+        e.preventDefault();
+
+        const isTouch = e.type === 'touchmove';
+        const clientX = isTouch ? e.touches[0].clientX : e.clientX;
+        const clientY = isTouch ? e.touches[0].clientY : e.clientY;
+
+        const dx = clientX - initialX;
+        const dy = clientY - initialY;
+
+        activeDrag.style.left = `${initialLeft + dx}px`;
+        activeDrag.style.top = `${initialTop + dy}px`;
+    }
+
+    function stopDrag() {
+        activeDrag = null;
+        document.removeEventListener('mousemove', drag);
+        document.removeEventListener('mouseup', stopDrag);
+        document.removeEventListener('touchmove', drag);
+        document.removeEventListener('touchend', stopDrag);
+
+        // Save state after drag is finished
+        saveLayout();
+    }
+
+    // Global mouseup to catch resize events (which don't go through drag logic)
+    document.addEventListener('mouseup', () => {
+        saveLayout();
+    });
+
+    let highestZ = 10;
+    function bringToFront(el) {
+        highestZ++;
+        el.style.zIndex = highestZ;
+    }
+
+    // Initialize
+    loadLayout();
+</script>
+</body>
+</html>
